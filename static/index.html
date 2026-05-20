@@ -1,0 +1,166 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>RAG Chatbot</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: -apple-system, sans-serif; background: #f5f5f5; height: 100vh; display: flex; flex-direction: column; }
+  header { background: #1a1a2e; color: white; padding: 1rem 1.5rem; display: flex; align-items: center; gap: 10px; }
+  header h1 { font-size: 18px; font-weight: 500; }
+  .badge { background: #16213e; font-size: 11px; padding: 3px 8px; border-radius: 4px; color: #a0aec0; }
+  .container { display: flex; flex: 1; overflow: hidden; }
+  .sidebar { width: 280px; background: white; border-right: 1px solid #e2e8f0; padding: 1.5rem; display: flex; flex-direction: column; gap: 1rem; }
+  .sidebar h2 { font-size: 14px; font-weight: 500; color: #4a5568; }
+  .upload-area { border: 2px dashed #cbd5e0; border-radius: 8px; padding: 1.5rem; text-align: center; cursor: pointer; transition: all .2s; }
+  .upload-area:hover { border-color: #667eea; background: #f7f8ff; }
+  .upload-area p { font-size: 13px; color: #718096; margin-top: 8px; }
+  #file-input { display: none; }
+  .doc-info { background: #f7fafc; border-radius: 8px; padding: 1rem; font-size: 13px; display: none; }
+  .doc-info .filename { font-weight: 500; color: #2d3748; margin-bottom: 4px; word-break: break-all; }
+  .doc-info .meta { color: #718096; }
+  .status { font-size: 12px; padding: 6px 10px; border-radius: 6px; text-align: center; }
+  .status.loading { background: #ebf8ff; color: #2b6cb0; }
+  .status.success { background: #f0fff4; color: #276749; }
+  .status.error { background: #fff5f5; color: #c53030; }
+  .chat { flex: 1; display: flex; flex-direction: column; }
+  .messages { flex: 1; overflow-y: auto; padding: 1.5rem; display: flex; flex-direction: column; gap: 1rem; }
+  .message { max-width: 75%; }
+  .message.user { align-self: flex-end; }
+  .message.bot { align-self: flex-start; }
+  .bubble { padding: .75rem 1rem; border-radius: 12px; font-size: 14px; line-height: 1.6; }
+  .user .bubble { background: #667eea; color: white; border-bottom-right-radius: 3px; }
+  .bot .bubble { background: white; color: #2d3748; border: 1px solid #e2e8f0; border-bottom-left-radius: 3px; }
+  .sources { margin-top: 8px; }
+  .source-tag { display: inline-block; font-size: 11px; background: #edf2f7; color: #4a5568; padding: 2px 8px; border-radius: 4px; margin: 2px; cursor: pointer; }
+  .source-tag:hover { background: #e2e8f0; }
+  .source-detail { font-size: 12px; color: #718096; margin-top: 4px; padding: 6px 8px; background: #f7fafc; border-radius: 6px; border-left: 2px solid #cbd5e0; display: none; line-height: 1.5; }
+  .empty-state { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; color: #a0aec0; gap: 8px; }
+  .empty-state p { font-size: 14px; }
+  .input-area { padding: 1rem 1.5rem; background: white; border-top: 1px solid #e2e8f0; display: flex; gap: 8px; }
+  .input-area input { flex: 1; padding: 10px 14px; border: 1px solid #e2e8f0; border-radius: 8px; font-size: 14px; outline: none; }
+  .input-area input:focus { border-color: #667eea; }
+  .input-area button { padding: 10px 20px; background: #667eea; color: white; border: none; border-radius: 8px; font-size: 14px; cursor: pointer; }
+  .input-area button:hover { background: #5a67d8; }
+  .input-area button:disabled { background: #a0aec0; cursor: not-allowed; }
+</style>
+</head>
+<body>
+<header>
+  <h1>RAG Chatbot</h1>
+  <span class="badge">PDF Q&A</span>
+</header>
+<div class="container">
+  <div class="sidebar">
+    <h2>Документ</h2>
+    <div class="upload-area" onclick="document.getElementById('file-input').click()">
+      <svg width="32" height="32" fill="none" stroke="#a0aec0" stroke-width="1.5" viewBox="0 0 24 24"><path d="M4 16v2a2 2 0 002 2h12a2 2 0 002-2v-2M16 12l-4-4-4 4M12 8v8"/></svg>
+      <p>Нажмите чтобы загрузить PDF</p>
+    </div>
+    <input type="file" id="file-input" accept=".pdf" onchange="uploadFile(this)">
+    <div class="doc-info" id="doc-info">
+      <div class="filename" id="doc-name"></div>
+      <div class="meta" id="doc-meta"></div>
+    </div>
+    <div id="status"></div>
+  </div>
+  <div class="chat">
+    <div class="messages" id="messages">
+      <div class="empty-state" id="empty-state">
+        <svg width="48" height="48" fill="none" stroke="#cbd5e0" stroke-width="1.5" viewBox="0 0 24 24"><path d="M9 12h6M9 16h6M7 4H5a2 2 0 00-2 2v14a2 2 0 002 2h14a2 2 0 002-2V6a2 2 0 00-2-2h-2M9 4a2 2 0 012-2h2a2 2 0 012 2v0a2 2 0 01-2 2h-2a2 2 0 01-2-2z"/></svg>
+        <p>Загрузите PDF и задайте вопрос</p>
+      </div>
+    </div>
+    <div class="input-area">
+      <input type="text" id="question" placeholder="Задайте вопрос по документу..." onkeypress="if(event.key==='Enter') sendQuestion()">
+      <button onclick="sendQuestion()" id="send-btn">Спросить</button>
+    </div>
+  </div>
+</div>
+<script>
+async function uploadFile(input) {
+  const file = input.files[0];
+  if (!file) return;
+  const status = document.getElementById('status');
+  status.className = 'status loading';
+  status.textContent = 'Обрабатываю документ...';
+  const formData = new FormData();
+  formData.append('file', file);
+  try {
+    const res = await fetch('/upload', { method: 'POST', body: formData });
+    const data = await res.json();
+    if (data.error) { status.className = 'status error'; status.textContent = data.error; return; }
+    status.className = 'status success';
+    status.textContent = 'Готово! Можно задавать вопросы';
+    const info = document.getElementById('doc-info');
+    info.style.display = 'block';
+    document.getElementById('doc-name').textContent = data.filename;
+    document.getElementById('doc-meta').textContent = `${data.chunks} фрагментов проиндексировано`;
+  } catch(e) {
+    status.className = 'status error';
+    status.textContent = 'Ошибка загрузки';
+  }
+}
+
+async function sendQuestion() {
+  const input = document.getElementById('question');
+  const question = input.value.trim();
+  if (!question) return;
+  const empty = document.getElementById('empty-state');
+  if (empty) empty.remove();
+  addMessage(question, 'user');
+  input.value = '';
+  document.getElementById('send-btn').disabled = true;
+  const thinking = addMessage('...', 'bot');
+  try {
+    const res = await fetch('/ask', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ question })
+    });
+    const data = await res.json();
+    thinking.remove();
+    addBotMessage(data.answer, data.sources || []);
+  } catch(e) {
+    thinking.remove();
+    addMessage('Ошибка сервера', 'bot');
+  }
+  document.getElementById('send-btn').disabled = false;
+}
+
+function addMessage(text, role) {
+  const messages = document.getElementById('messages');
+  const div = document.createElement('div');
+  div.className = `message ${role}`;
+  div.innerHTML = `<div class="bubble">${text}</div>`;
+  messages.appendChild(div);
+  messages.scrollTop = messages.scrollHeight;
+  return div;
+}
+
+function addBotMessage(answer, sources) {
+  const messages = document.getElementById('messages');
+  const div = document.createElement('div');
+  div.className = 'message bot';
+  let sourcesHtml = '';
+  if (sources.length > 0) {
+    sourcesHtml = '<div class="sources">';
+    sources.forEach((s, i) => {
+      sourcesHtml += `<span class="source-tag" onclick="toggleSource(${i})">стр. ${s.page}</span>`;
+      sourcesHtml += `<div class="source-detail" id="src-${i}">${s.snippet}...</div>`;
+    });
+    sourcesHtml += '</div>';
+  }
+  div.innerHTML = `<div class="bubble">${answer}${sourcesHtml}</div>`;
+  messages.appendChild(div);
+  messages.scrollTop = messages.scrollHeight;
+}
+
+function toggleSource(i) {
+  const el = document.getElementById(`src-${i}`);
+  el.style.display = el.style.display === 'block' ? 'none' : 'block';
+}
+</script>
+</body>
+</html>
